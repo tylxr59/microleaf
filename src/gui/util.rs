@@ -76,14 +76,31 @@ pub fn swatch_button(rgb: Rgb, on_click: impl Fn(Rgb) + 'static) -> gtk::Button 
     b
 }
 
-pub fn scale_row(title: &str, lo: f64, hi: f64, step: f64) -> (adw::ActionRow, gtk::Scale) {
-    let row = adw::ActionRow::builder().title(title).build();
+/// A slider with its value in a fixed-width label beside it. GTK's built-in
+/// value label (`draw_value`) has no reserved space, so it collides with the
+/// knob at the ends of the range.
+pub fn value_scale(lo: f64, hi: f64, step: f64) -> (gtk::Box, gtk::Scale) {
     let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, lo, hi, step);
     scale.set_hexpand(true);
+    let width = (hi.abs().max(lo.abs()) as i64).to_string().len() as i32;
+    let label = gtk::Label::builder().width_chars(width).xalign(1.0).build();
+    label.add_css_class("numeric");
+    label.add_css_class("dim-label");
+    let show = |l: &gtk::Label, v: f64| l.set_text(&format!("{}", v.round() as i64));
+    show(&label, scale.value());
+    let l = label.clone();
+    scale.connect_value_changed(move |s| show(&l, s.value()));
+    let bx = gtk::Box::builder().spacing(12).hexpand(true).valign(gtk::Align::Center).build();
+    bx.append(&scale);
+    bx.append(&label);
+    (bx, scale)
+}
+
+pub fn scale_row(title: &str, lo: f64, hi: f64, step: f64) -> (adw::ActionRow, gtk::Scale) {
+    let row = adw::ActionRow::builder().title(title).build();
+    let (bx, scale) = value_scale(lo, hi, step);
     scale.set_size_request(260, -1);
-    scale.set_draw_value(true);
-    scale.set_value_pos(gtk::PositionType::Right);
-    row.add_suffix(&scale);
+    row.add_suffix(&bx);
     (row, scale)
 }
 

@@ -34,7 +34,12 @@ const CSS: &str = "
 ";
 
 pub fn run() -> ExitCode {
-    let app = adw::Application::builder().application_id(APP_ID).build();
+    let mut flags = gtk::gio::ApplicationFlags::empty();
+    if shots::requested() {
+        // Never hand off to (and raise) an instance the user has open.
+        flags |= gtk::gio::ApplicationFlags::NON_UNIQUE;
+    }
+    let app = adw::Application::builder().application_id(APP_ID).flags(flags).build();
     app.connect_startup(|_| {
         let css = gtk::CssProvider::new();
         css.load_from_string(CSS);
@@ -112,7 +117,7 @@ impl Ui {
             header.set_title_widget(Some(
                 &adw::ViewSwitcher::builder().stack(&stack).policy(adw::ViewSwitcherPolicy::Wide).build(),
             ));
-            let subtitle = gtk::Label::new(None);
+            let subtitle = gtk::Label::builder().margin_start(8).ellipsize(gtk::pango::EllipsizeMode::End).build();
             subtitle.add_css_class("dim-label");
             header.pack_start(&subtitle);
             let power = gtk::Switch::builder().valign(gtk::Align::Center).tooltip_text("Power").build();
@@ -121,13 +126,12 @@ impl Ui {
             header.pack_end(&refresh);
             tv.add_top_bar(&header);
 
-            let bri_bar = gtk::Box::builder().spacing(10).margin_start(16).margin_end(16).margin_bottom(4).build();
-            bri_bar.append(&gtk::Image::from_icon_name("display-brightness-symbolic"));
-            let bri = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 100.0, 1.0);
-            bri.set_hexpand(true);
-            bri.set_draw_value(true);
-            bri.set_value_pos(gtk::PositionType::Right);
-            bri_bar.append(&bri);
+            let bri_bar = gtk::Box::builder().spacing(12).margin_start(18).margin_end(18).margin_bottom(6).build();
+            bri_bar.append(
+                &gtk::Image::builder().icon_name("display-brightness-symbolic").tooltip_text("Brightness").build(),
+            );
+            let (bri_box, bri) = util::value_scale(0.0, 100.0, 1.0);
+            bri_bar.append(&bri_box);
             tv.add_top_bar(&bri_bar);
 
             let effects_page = effects::EffectsPage::new(weak);

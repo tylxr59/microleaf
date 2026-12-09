@@ -16,8 +16,14 @@ use gtk::{gdk, glib};
 
 use super::Ui;
 
+const VAR: &str = "MICROLEAF_SCREENSHOTS";
+
+pub fn requested() -> bool {
+    std::env::var_os(VAR).is_some()
+}
+
 pub fn maybe_start(ui: &Rc<Ui>) {
-    let Ok(spec) = std::env::var("MICROLEAF_SCREENSHOTS") else { return };
+    let Ok(spec) = std::env::var(VAR) else { return };
     let Some((dir, pages)) = spec.rsplit_once(':') else {
         eprintln!("MICROLEAF_SCREENSHOTS must look like <dir>:<page>,<page>");
         return;
