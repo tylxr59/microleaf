@@ -1,26 +1,31 @@
 #!/bin/sh
 # AppImage entry point.  `microleaf.AppImage` opens the GUI;
 # `microleaf.AppImage cli <command>` runs the command-line tool.
+#
+# This replaces linuxdeploy's generated AppRun + GTK hook on purpose: that hook
+# forces GDK_BACKEND=x11 and sets GTK_THEME, which breaks libadwaita styling.
 HERE="$(dirname "$(readlink -f "$0")")"
-
-# Hooks installed by linuxdeploy plugins (GTK paths, schemas, pixbuf loaders).
-user_gdk_backend="${GDK_BACKEND-}"
-for hook in "$HERE"/apprun-hooks/*.sh; do
-  [ -f "$hook" ] && . "$hook"
-done
-# The GTK plugin forces X11; GTK 4 handles Wayland fine, so respect the
-# user's choice or let GTK pick.
-if [ -n "$user_gdk_backend" ]; then export GDK_BACKEND="$user_gdk_backend"; else unset GDK_BACKEND; fi
+export APPDIR="${APPDIR:-$HERE}"
 
 PY=""
 for p in "$HERE"/usr/bin/python3.*; do PY="$p"; done
 
+# Python, PyGObject and typelibs
 export PYTHONHOME="$HERE/usr"
 export PYTHONPATH="$HERE/usr/lib/python3/dist-packages"
 export PYTHONDONTWRITEBYTECODE=1
 export PYTHONNOUSERSITE=1
 export GI_TYPELIB_PATH="$HERE/usr/lib/girepository-1.0"
 export LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+# GTK runtime data bundled by linuxdeploy-plugin-gtk
+export XDG_DATA_DIRS="$HERE/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+export GSETTINGS_SCHEMA_DIR="$HERE/usr/share/glib-2.0/schemas"
+export GTK_EXE_PREFIX="$HERE/usr"
+export GTK_PATH="$HERE/usr/lib/gtk-4.0"
+if [ -f "$HERE/usr/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache" ]; then
+  export GDK_PIXBUF_MODULE_FILE="$HERE/usr/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache"
+fi
 
 if [ "${1-}" = "cli" ]; then
   shift

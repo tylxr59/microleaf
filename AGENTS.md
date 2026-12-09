@@ -23,7 +23,7 @@ sudo packaging/install-build-deps.sh && packaging/build-appimage.sh   # AppImage
 - The controller doesn't report plugin option schemas. Options come from saved effects using that plugin, falling back to `plugins.DEFAULT_OPTIONS`.
 - Panel geometry infers polygon rotation from edge-sharing neighbours (`geometry.py`) because `o` conventions differ between product lines. Test with real layouts before changing it.
 - Don't put real device names, IDs, IPs or tokens in tests, the mock or screenshots; use placeholders like "Shapes 1234".
-- The AppImage bundles Ubuntu 24.04's Python and GTK. `packaging/AppRun` unsets the GTK plugin's forced `GDK_BACKEND=x11` unless the user set one.
+- The AppImage bundles Ubuntu 24.04's Python and GTK. linuxdeploy only deploys files; `packaging/AppRun` replaces its generated AppRun and GTK hook (which force `GDK_BACKEND=x11` and set `GTK_THEME`, breaking libadwaita) and `appimagetool` packs the image.
 - GUI pages require libadwaita 1.5+ (`Adw.AlertDialog`, `Adw.Dialog`) and GTK 4.12+.
 
 ## Releases

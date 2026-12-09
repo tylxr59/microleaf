@@ -53,6 +53,10 @@ cd "$work/tools"
   wget -q "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-$arch.AppImage"
   chmod +x linuxdeploy-$arch.AppImage
 }
+[ -x appimagetool-$arch.AppImage ] || {
+  wget -q "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$arch.AppImage"
+  chmod +x appimagetool-$arch.AppImage
+}
 [ -x linuxdeploy-plugin-gtk.sh ] || {
   wget -q "https://raw.githubusercontent.com/linuxdeploy/linuxdeploy-plugin-gtk/master/linuxdeploy-plugin-gtk.sh"
   chmod +x linuxdeploy-plugin-gtk.sh
@@ -76,18 +80,26 @@ while IFS= read -r -d '' f; do deps+=(--deploy-deps-only "$f"); done < <(
 
 cd "$work"
 export DEPLOY_GTK_VERSION=4
-export OUTPUT="$out/microleaf-$version-$arch.AppImage"
-export LDAI_UPDATE_INFORMATION="gh-releases-zsync|tylxr59|microleaf|latest|microleaf-*-$arch.AppImage.zsync"
+# Deploy only: linuxdeploy would otherwise wrap our AppRun with the GTK
+# plugin's hook, which forces X11 and sets GTK_THEME (bad for libadwaita).
 linuxdeploy-$arch.AppImage \
   --appdir "$appdir" \
   --executable "$appdir/usr/bin/$py" \
   "${libs[@]}" "${deps[@]}" \
   --desktop-file "$appdir/usr/share/applications/microleaf.desktop" \
   --icon-file "$appdir/usr/share/icons/hicolor/256x256/apps/microleaf.png" \
-  --custom-apprun "$root/packaging/AppRun" \
-  --plugin gtk \
-  --output appimage
+  --plugin gtk
 
-# The zsync file lands in the working directory.
-[ -f "$work/microleaf-$version-$arch.AppImage.zsync" ] && mv "$work/microleaf-$version-$arch.AppImage.zsync" "$out/"
+rm -rf "$appdir/AppRun" "$appdir/AppRun.wrapped" "$appdir/apprun-hooks"
+install -m755 "$root/packaging/AppRun" "$appdir/AppRun"
+
+output="$out/microleaf-$version-$arch.AppImage"
+ARCH=$arch appimagetool-$arch.AppImage --no-appstream \
+  -u "gh-releases-zsync|tylxr59|microleaf|latest|microleaf-*-$arch.AppImage.zsync" \
+  "$appdir" "$output"
+
+# appimagetool writes the .zsync next to the working directory or the output.
+for z in "$work/$(basename "$output").zsync" "$PWD/$(basename "$output").zsync"; do
+  [ -f "$z" ] && [ "$z" != "$output.zsync" ] && mv "$z" "$out/"
+done
 ls -lh "$out"
