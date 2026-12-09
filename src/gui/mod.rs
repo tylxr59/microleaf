@@ -1,12 +1,13 @@
 //! GTK 4 / libadwaita desktop app.
 
 mod canvas;
-mod color;
-mod create;
 mod device;
+mod editor;
 mod effects;
+mod home;
 mod paint;
 mod pair;
+mod scene;
 mod shots;
 mod util;
 mod worker;
@@ -69,10 +70,13 @@ pub struct Ui {
     toasts: adw::ToastOverlay,
     pub stack: adw::ViewStack,
     content: gtk::Stack,
+    switcher: adw::ViewSwitcher,
+    device_menu: gtk::MenuButton,
+    device_action: gtk::gio::SimpleAction,
+    refresh_btn: gtk::Button,
     power: gtk::Switch,
     bri: gtk::Scale,
     bri_bar: gtk::Box,
-    subtitle: gtk::Label,
     bri_debounce: Debounce,
 
     worker: Worker,
@@ -85,12 +89,14 @@ pub struct Ui {
     device_plugins: RefCell<Option<Vec<Value>>>,
     /// Set while pushing device state into widgets so handlers don't echo it back.
     pub syncing: Cell<bool>,
+    /// Bumped on every device switch so stale replies can be dropped.
+    generation: Cell<u64>,
 
+    pub home: home::HomePage,
     pub effects_page: effects::EffectsPage,
-    pub color_page: color::ColorPage,
     pub paint: paint::PaintPage,
-    pub create: create::CreatePage,
-    pub device_page: device::DevicePage,
+    pub editor: editor::EffectEditor,
+    pub device_settings: device::DeviceSettings,
 }
 
 impl Ui {
@@ -106,7 +112,7 @@ impl Ui {
                 .application(app)
                 .title("microleaf")
                 .default_width(1060)
-                .default_height(760)
+                .default_height(800)
                 .content(&toasts)
                 .build();
             let tv = adw::ToolbarView::new();
@@ -114,16 +120,19 @@ impl Ui {
 
             let stack = adw::ViewStack::new();
             let header = adw::HeaderBar::new();
-            header.set_title_widget(Some(
-                &adw::ViewSwitcher::builder().stack(&stack).policy(adw::ViewSwitcherPolicy::Wide).build(),
-            ));
-            let subtitle = gtk::Label::builder().margin_start(8).ellipsize(gtk::pango::EllipsizeMode::End).build();
-            subtitle.add_css_class("dim-label");
-            header.pack_start(&subtitle);
+            let switcher = adw::ViewSwitcher::builder().stack(&stack).policy(adw::ViewSwitcherPolicy::Wide).build();
+            header.set_title_widget(Some(&switcher));
+            let device_menu = gtk::MenuButton::builder()
+                .label("microleaf")
+                .tooltip_text("Devices and settings")
+                .always_show_arrow(true)
+                .build();
+            device_menu.add_css_class("flat");
+            header.pack_start(&device_menu);
             let power = gtk::Switch::builder().valign(gtk::Align::Center).tooltip_text("Power").build();
             header.pack_end(&power);
-            let refresh = gtk::Button::builder().icon_name("view-refresh-symbolic").tooltip_text("Refresh").build();
-            header.pack_end(&refresh);
+            let refresh_btn = gtk::Button::builder().icon_name("view-refresh-symbolic").tooltip_text("Refresh").build();
+            header.pack_end(&refresh_btn);
             tv.add_top_bar(&header);
 
             let bri_bar = gtk::Box::builder().spacing(12).margin_start(18).margin_end(18).margin_bottom(6).build();
@@ -134,20 +143,43 @@ impl Ui {
             bri_bar.append(&bri_box);
             tv.add_top_bar(&bri_bar);
 
+            let home = home::HomePage::new(weak);
             let effects_page = effects::EffectsPage::new(weak);
-            let color_page = color::ColorPage::new(weak);
             let paint = paint::PaintPage::new(weak);
-            let create = create::CreatePage::new(weak);
-            let device_page = device::DevicePage::new(weak);
             for (widget, name, title, icon) in [
-                (effects_page.root.upcast_ref::<gtk::Widget>(), "effects", "Effects", "starred-symbolic"),
-                (color_page.root.upcast_ref(), "color", "Color", "preferences-color-symbolic"),
+                (home.root.upcast_ref::<gtk::Widget>(), "home", "Home", "go-home-symbolic"),
+                (effects_page.root.upcast_ref(), "effects", "Effects", "starred-symbolic"),
                 (paint.root.upcast_ref(), "paint", "Paint", "applications-graphics-symbolic"),
-                (create.root.upcast_ref(), "create", "Create", "list-add-symbolic"),
-                (device_page.root.upcast_ref(), "device", "Device", "preferences-system-symbolic"),
             ] {
                 stack.add_titled_with_icon(widget, Some(name), title, icon);
             }
+
+            // Window actions behind the device menu. `device` is a radio
+            // action whose state is the current device's host.
+            let device_action =
+                gtk::gio::SimpleAction::new_stateful("device", Some(glib::VariantTy::STRING), &"".to_variant());
+            let w = weak.clone();
+            device_action.connect_change_state(move |_, value| {
+                let (Some(ui), Some(host)) = (w.upgrade(), value.and_then(|v| v.get::<String>())) else { return };
+                let dev = ui.store.borrow().devices.iter().find(|d| d.host == host).cloned();
+                if let Some(dev) = dev {
+                    ui.use_device(dev);
+                }
+            });
+            window.add_action(&device_action);
+            let simple = |name: &str, f: fn(&Rc<Ui>)| {
+                let action = gtk::gio::SimpleAction::new(name, None);
+                let w = weak.clone();
+                action.connect_activate(move |_, _| {
+                    if let Some(ui) = w.upgrade() {
+                        f(&ui);
+                    }
+                });
+                window.add_action(&action);
+            };
+            simple("pair", pair::open);
+            simple("settings", |ui| ui.device_settings.open(ui));
+            simple("about", |ui| about(&ui.window));
 
             let pair_btn = gtk::Button::builder().label("Pair a device").halign(gtk::Align::Center).build();
             pair_btn.add_css_class("pill");
@@ -173,7 +205,7 @@ impl Ui {
                 }
             });
             let w = weak.clone();
-            refresh.connect_clicked(move |_| {
+            refresh_btn.connect_clicked(move |_| {
                 if let Some(ui) = w.upgrade() {
                     ui.refresh(true, false);
                 }
@@ -185,7 +217,10 @@ impl Ui {
                     return;
                 }
                 let on = sw.is_active();
-                ui.run(move |ctx| ctx.nl()?.set_power(on), |_, _| {});
+                if !on {
+                    ui.home.show_off();
+                }
+                ui.run(move |ctx| ctx.nl()?.set_power(on), |ui, _| ui.refresh(false, false));
             });
             let w = weak.clone();
             bri.connect_value_changed(move |s| {
@@ -193,6 +228,7 @@ impl Ui {
                 if ui.syncing.get() {
                     return;
                 }
+                ui.home.set_brightness(s.value());
                 let v = s.value() as u32;
                 let w2 = Rc::downgrade(&ui);
                 ui.bri_debounce.run(120, move || {
@@ -207,10 +243,13 @@ impl Ui {
                 toasts,
                 stack,
                 content,
+                switcher,
+                device_menu,
+                device_action,
+                refresh_btn,
                 power,
                 bri,
                 bri_bar,
-                subtitle,
                 bri_debounce: Debounce::default(),
                 worker: Worker::new(),
                 store: RefCell::new(store),
@@ -221,11 +260,12 @@ impl Ui {
                 plugins: RefCell::new(Vec::new()),
                 device_plugins: RefCell::new(None),
                 syncing: Cell::new(false),
+                generation: Cell::new(0),
+                editor: editor::EffectEditor::new(weak),
+                device_settings: device::DeviceSettings::new(weak),
+                home,
                 effects_page,
-                color_page,
                 paint,
-                create,
-                device_page,
             }
         });
 
@@ -254,10 +294,16 @@ impl Ui {
 
     // -- plumbing ----------------------------------------------------------
 
+    /// Show a toast where it can be seen: dialogs cover the window's toasts.
     pub fn toast(&self, text: &str) {
         let toast = adw::Toast::new(&glib::markup_escape_text(text));
         toast.set_timeout(3);
-        self.toasts.add_toast(toast);
+        let dialog = self.window.visible_dialog();
+        match &dialog {
+            Some(d) if self.editor.is(d) => self.editor.add_toast(toast),
+            Some(d) if let Some(prefs) = d.downcast_ref::<adw::PreferencesDialog>() => prefs.add_toast(toast),
+            _ => self.toasts.add_toast(toast),
+        }
     }
 
     /// Run a device call on the worker; errors become toasts.
@@ -295,11 +341,22 @@ impl Ui {
         });
     }
 
-    fn show_empty(&self) {
-        self.content.set_visible_child_name("empty");
-        self.power.set_visible(false);
-        self.bri_bar.set_visible(false);
-        self.subtitle.set_text("");
+    /// Show or hide everything that needs a device.
+    fn set_connected(&self, connected: bool) {
+        self.content.set_visible_child_name(if connected { "main" } else { "empty" });
+        for w in [self.switcher.upcast_ref::<gtk::Widget>(), self.power.upcast_ref(), self.refresh_btn.upcast_ref()] {
+            w.set_visible(connected);
+        }
+        self.bri_bar.set_visible(connected);
+    }
+
+    fn show_empty(self: &Rc<Self>) {
+        *self.device.borrow_mut() = None;
+        self.device_settings.close();
+        self.paint.stop_streaming();
+        self.worker.submit(|ctx| *ctx = Ctx::default());
+        self.set_connected(false);
+        self.sync_devices();
     }
 
     pub fn use_device(self: &Rc<Self>, dev: Device) {
@@ -307,12 +364,12 @@ impl Ui {
             self.toast(&format!("Couldn't save settings: {e}"));
         }
         let client = dev.client();
-        self.subtitle.set_text(&dev.name);
         *self.device.borrow_mut() = Some(dev);
         *self.device_plugins.borrow_mut() = None;
-        self.content.set_visible_child_name("main");
-        self.power.set_visible(true);
-        self.bri_bar.set_visible(true);
+        self.generation.set(self.generation.get() + 1);
+        self.paint.stop_streaming();
+        self.set_connected(true);
+        self.sync_devices();
         self.worker.submit(move |ctx| {
             ctx.nl = Some(client);
             ctx.stream = None;
@@ -320,25 +377,51 @@ impl Ui {
         self.refresh(true, true);
     }
 
-    pub fn forget_device(self: &Rc<Self>, host: &str) {
-        if let Err(e) = self.store.borrow_mut().remove(host) {
-            self.toast(&format!("Couldn't save settings: {e}"));
+    /// Rebuild the device menu and the settings dialog's device list.
+    pub fn sync_devices(self: &Rc<Self>) {
+        let current = self.device.borrow().as_ref().map(|d| (d.host.clone(), d.name.clone()));
+        let (host, name) = current.unwrap_or_else(|| (String::new(), "microleaf".into()));
+        self.device_menu.set_label(&name);
+        self.device_action.set_state(&host.to_variant());
+
+        let menu = gtk::gio::Menu::new();
+        let devices = gtk::gio::Menu::new();
+        for d in &self.store.borrow().devices {
+            let item = gtk::gio::MenuItem::new(Some(&d.name), None);
+            item.set_action_and_target_value(Some("win.device"), Some(&d.host.to_variant()));
+            devices.append_item(&item);
         }
+        menu.append_section(None, &devices);
+        let manage = gtk::gio::Menu::new();
+        manage.append(Some("Pair a Device…"), Some("win.pair"));
+        if self.device.borrow().is_some() {
+            manage.append(Some("Device Settings"), Some("win.settings"));
+        }
+        menu.append_section(None, &manage);
+        let about = gtk::gio::Menu::new();
+        about.append(Some("About microleaf"), Some("win.about"));
+        menu.append_section(None, &about);
+        self.device_menu.set_menu_model(Some(&menu));
+
+        self.device_settings.sync_devices(self);
+    }
+
+    pub fn forget_device(self: &Rc<Self>, host: &str) {
+        let saved = self.store.borrow_mut().remove(host);
         let current = self.device.borrow().as_ref().is_some_and(|d| d.host == host);
         if current {
-            *self.device.borrow_mut() = None;
             let next = self.store.borrow().get(None).cloned();
             match next {
                 Some(d) => self.use_device(d),
                 None => self.show_empty(),
             }
+        } else {
+            self.sync_devices();
         }
-        self.device_page.sync_devices(self);
-    }
-
-    pub fn edit_effect(self: &Rc<Self>, eff: &Value) {
-        self.create.load_effect(self, eff);
-        self.stack.set_visible_child_name("create");
+        // Toast last: forgetting the last device closes Device Settings.
+        if let Err(e) = saved {
+            self.toast(&format!("Couldn't save settings: {e}"));
+        }
     }
 
     pub fn paint_effect(self: &Rc<Self>, eff: &Value) {
@@ -357,6 +440,7 @@ impl Ui {
             return;
         }
         let want_plugins = self.device_plugins.borrow().is_none();
+        let generation = self.generation.get();
         self.run(
             move |ctx| {
                 let nl = ctx.nl()?;
@@ -365,6 +449,9 @@ impl Ui {
                 Ok((info, effs, want_plugins.then(|| nl.request_plugins())))
             },
             move |ui, (info, effs, plug)| {
+                if ui.generation.get() != generation {
+                    return; // answered by a device we've since switched away from
+                }
                 *ui.layout.borrow_mut() = Layout::from_value(&info["panelLayout"]);
                 *ui.info.borrow_mut() = info;
                 if let Some(p) = plug {
@@ -374,7 +461,7 @@ impl Ui {
                     let catalog = plugins::catalog(ui.device_plugins.borrow().as_deref().unwrap_or(&[]), &effs);
                     *ui.effects.borrow_mut() = effs;
                     *ui.plugins.borrow_mut() = catalog;
-                    ui.create.set_plugins(ui);
+                    ui.editor.set_plugins(ui);
                     ui.paint.refresh_effects(ui);
                 }
                 ui.sync_ui(layout);
@@ -388,12 +475,26 @@ impl Ui {
         self.syncing.set(true);
         self.power.set_active(st["on"]["value"].as_bool().unwrap_or(false));
         self.bri.set_value(st["brightness"]["value"].as_f64().unwrap_or(0.0));
-        self.color_page.sync(st);
-        self.syncing.set(false);
-        if layout || !self.paint.canvas.has_layout() {
+        if layout || !self.home.has_layout() {
+            self.home.set_layout(self);
             self.paint.canvas.set_layout(&self.layout.borrow());
         }
+        self.home.sync(self);
+        self.syncing.set(false);
         self.effects_page.populate(self);
-        self.device_page.sync(self);
+        self.device_settings.sync(self);
     }
+}
+
+fn about(window: &adw::ApplicationWindow) {
+    adw::AboutDialog::builder()
+        .application_name("microleaf")
+        .application_icon("microleaf")
+        .version(env!("CARGO_PKG_VERSION"))
+        .comments("Control Nanoleaf panels on your local network, no cloud account.")
+        .website(env!("CARGO_PKG_REPOSITORY"))
+        .issue_url(concat!(env!("CARGO_PKG_REPOSITORY"), "/issues"))
+        .license_type(gtk::License::MitX11)
+        .build()
+        .present(Some(window));
 }

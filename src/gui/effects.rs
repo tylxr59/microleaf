@@ -1,8 +1,11 @@
-//! Effects library: play, rename, delete, open in Create/Paint.
+//! Effects library: play, rename, delete, edit (motion effects in the editor
+//! dialog, static ones in Paint), and create new ones.
 
+use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 use adw::prelude::*;
+use serde_json::Value;
 
 use super::Ui;
 use super::util::{confirm, effect_colors, effect_kind, flat_icon_button, icon, prompt, swatch};
@@ -10,23 +13,39 @@ use super::util::{confirm, effect_colors, effect_kind, flat_icon_button, icon, p
 pub struct EffectsPage {
     pub root: gtk::Box,
     list: gtk::ListBox,
+    /// What the list was last built from: (active effect, effects).
+    shown: RefCell<(String, Vec<Value>)>,
 }
 
 impl EffectsPage {
     pub fn new(weak: &Weak<Ui>) -> EffectsPage {
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        let search = gtk::SearchEntry::builder().placeholder_text("Search effects").build();
+        let search = gtk::SearchEntry::builder().placeholder_text("Search effects").hexpand(true).build();
+        let new = gtk::Button::builder()
+            .child(&adw::ButtonContent::builder().icon_name("list-add-symbolic").label("New effect").build())
+            .tooltip_text("Design a motion effect")
+            .build();
+        new.add_css_class("suggested-action");
+        let w = weak.clone();
+        new.connect_clicked(move |_| {
+            if let Some(ui) = w.upgrade() {
+                ui.editor.open_new(&ui);
+            }
+        });
+        let bar = gtk::Box::builder().spacing(6).build();
+        bar.append(&search);
+        bar.append(&new);
         root.append(
             &adw::Clamp::builder()
                 .maximum_size(760)
-                .child(&search)
+                .child(&bar)
                 .margin_top(12)
                 .margin_bottom(6)
                 .margin_start(12)
                 .margin_end(12)
                 .build(),
         );
-        let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
+        let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).valign(gtk::Align::Start).build();
         list.add_css_class("boxed-list");
         let s = search.clone();
         list.set_filter_func(move |row| {
@@ -57,13 +76,19 @@ impl EffectsPage {
             .margin_end(12)
             .build();
         root.append(&gtk::ScrolledWindow::builder().vexpand(true).child(&clamp).build());
-        EffectsPage { root, list }
+        EffectsPage { root, list, shown: RefCell::default() }
     }
 
+    /// Rebuild the list if the effects or the active one changed.
     pub fn populate(&self, ui: &Rc<Ui>) {
-        self.list.remove_all();
         let current = ui.info.borrow()["effects"]["select"].as_str().unwrap_or_default().to_string();
-        let mut effects = ui.effects.borrow().clone();
+        let state = (current.clone(), ui.effects.borrow().clone());
+        if *self.shown.borrow() == state {
+            return;
+        }
+        let mut effects = state.1.clone();
+        *self.shown.borrow_mut() = state;
+        self.list.remove_all();
         effects.sort_by_key(|e| e["animName"].as_str().unwrap_or_default().to_lowercase());
         for eff in effects {
             let name = eff["animName"].as_str().unwrap_or("?").to_string();
@@ -82,11 +107,11 @@ impl EffectsPage {
             let w = Rc::downgrade(ui);
             match eff["animType"].as_str() {
                 Some("plugin") => {
-                    let b = flat_icon_button(icon(&["configure-symbolic", "emblem-system-symbolic"]), "Edit in Create");
+                    let b = flat_icon_button(icon(&["configure-symbolic", "emblem-system-symbolic"]), "Edit");
                     let e = eff.clone();
                     b.connect_clicked(move |_| {
                         if let Some(ui) = w.upgrade() {
-                            ui.edit_effect(&e);
+                            ui.editor.open_edit(&ui, &e);
                         }
                     });
                     row.add_suffix(&b);

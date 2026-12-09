@@ -1,4 +1,5 @@
-//! Design motion (plugin) effects: pick a motion, a palette and options.
+//! The effect editor dialog: design a motion (plugin) effect from a motion,
+//! a palette and options. Opened from the Effects page.
 
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
@@ -7,8 +8,7 @@ use adw::prelude::*;
 use serde_json::{Value, json};
 
 use super::Ui;
-use super::paint::random_hue as paint_random_hue;
-use super::util::{confirm, from_rgba, rgba};
+use super::util::{confirm, from_rgba, random_hue, rgba};
 use crate::colors::{Rgb, hsb_to_rgb, palette_rgb, rgb_to_hsb};
 use crate::plugins::{self, OptionKind, PluginInfo};
 
@@ -37,8 +37,12 @@ impl OptWidget {
     }
 }
 
-pub struct CreatePage {
-    pub root: adw::PreferencesPage,
+const DEFAULT_PALETTE: [Rgb; 3] = [(255, 0, 80), (255, 140, 0), (0, 120, 255)];
+
+pub struct EffectEditor {
+    dialog: adw::Dialog,
+    toasts: adw::ToastOverlay,
+    heading: adw::WindowTitle,
     name: adw::EntryRow,
     plugin_row: adw::ComboRow,
     desc: gtk::Label,
@@ -51,16 +55,31 @@ pub struct CreatePage {
     loading: Cell<bool>,
 }
 
-impl CreatePage {
-    pub fn new(weak: &Weak<Ui>) -> CreatePage {
+impl EffectEditor {
+    pub fn new(weak: &Weak<Ui>) -> EffectEditor {
         let root = adw::PreferencesPage::new();
+        let heading = adw::WindowTitle::new("New effect", "");
+        let header = adw::HeaderBar::builder().title_widget(&heading).build();
+        let prev = gtk::Button::with_label("Preview");
+        prev.set_tooltip_text(Some("Show on the panels without saving"));
+        let save = gtk::Button::with_label("Save");
+        save.add_css_class("suggested-action");
+        header.pack_start(&prev);
+        header.pack_end(&save);
+        let tv = adw::ToolbarView::new();
+        tv.add_top_bar(&header);
+        tv.set_content(Some(&root));
+        let toasts = adw::ToastOverlay::new();
+        toasts.set_child(Some(&tv));
+        let dialog = adw::Dialog::builder().content_width(560).content_height(680).child(&toasts).build();
+
         let g = adw::PreferencesGroup::builder().title("Effect").build();
         root.add(&g);
         let name = adw::EntryRow::builder().title("Name").text("My effect").build();
         g.add(&name);
         let plugin_row = adw::ComboRow::builder().title("Motion").model(&gtk::StringList::new(&[])).build();
         g.add(&plugin_row);
-        let desc = gtk::Label::builder().wrap(true).xalign(0.0).margin_top(6).build();
+        let desc = gtk::Label::builder().wrap(true).xalign(0.0).margin_top(12).visible(false).build();
         desc.add_css_class("dim-label");
         g.add(&desc);
 
@@ -74,7 +93,7 @@ impl CreatePage {
             .row_spacing(6)
             .build();
         pal_group.add(&pal_box);
-        let hb = gtk::Box::builder().spacing(6).margin_top(6).build();
+        let hb = gtk::Box::builder().spacing(6).margin_top(12).build();
         let add = gtk::Button::with_label("Add color");
         let shuffle = gtk::Button::with_label("Random palette");
         hb.append(&add);
@@ -84,46 +103,36 @@ impl CreatePage {
         let opt_group = adw::PreferencesGroup::builder().title("Options").build();
         root.add(&opt_group);
 
-        let actions = adw::PreferencesGroup::new();
-        root.add(&actions);
-        let bx = gtk::Box::builder().spacing(6).halign(gtk::Align::End).build();
-        let prev = gtk::Button::with_label("Preview on panels");
-        let save = gtk::Button::with_label("Save effect");
-        save.add_css_class("suggested-action");
-        bx.append(&prev);
-        bx.append(&save);
-        actions.add(&bx);
-
         let w = weak.clone();
         plugin_row.connect_selected_notify(move |_| {
             if let Some(ui) = w.upgrade()
-                && !ui.create.loading.get()
+                && !ui.editor.loading.get()
             {
-                ui.create.plugin_changed(None);
+                ui.editor.plugin_changed(None);
             }
         });
         let w = weak.clone();
         add.connect_clicked(move |_| {
             if let Some(ui) = w.upgrade() {
-                ui.create.palette.borrow_mut().push(hsb_to_rgb(paint_random_hue(), 100.0, 100.0));
-                ui.create.render_palette(&ui);
+                ui.editor.palette.borrow_mut().push(hsb_to_rgb(random_hue(), 100.0, 100.0));
+                ui.editor.render_palette(&ui);
             }
         });
         let w = weak.clone();
         shuffle.connect_clicked(move |_| {
             if let Some(ui) = w.upgrade() {
-                let n = ui.create.palette.borrow().len().max(3);
-                let base = paint_random_hue();
+                let n = ui.editor.palette.borrow().len().max(3);
+                let base = random_hue();
                 let spread = [30.0, 60.0, 120.0, 360.0 / n as f64][(base as usize) % 4];
-                *ui.create.palette.borrow_mut() =
+                *ui.editor.palette.borrow_mut() =
                     (0..n).map(|i| hsb_to_rgb(base + i as f64 * spread, 100.0, 100.0)).collect();
-                ui.create.render_palette(&ui);
+                ui.editor.render_palette(&ui);
             }
         });
         let w = weak.clone();
         prev.connect_clicked(move |_| {
             if let Some(ui) = w.upgrade()
-                && let Some(eff) = ui.create.build(&ui)
+                && let Some(eff) = ui.editor.build(&ui)
             {
                 ui.run_msg(move |ctx| ctx.nl()?.display_effect(&eff), "Previewing on panels".into());
             }
@@ -131,18 +140,20 @@ impl CreatePage {
         let w = weak.clone();
         save.connect_clicked(move |_| {
             if let Some(ui) = w.upgrade() {
-                ui.create.save(&ui);
+                ui.editor.save(&ui);
             }
         });
 
-        CreatePage {
-            root,
+        EffectEditor {
+            dialog,
+            toasts,
+            heading,
             name,
             plugin_row,
             desc,
             pal_box,
             opt_group,
-            palette: Rc::new(RefCell::new(vec![(255, 0, 80), (255, 140, 0), (0, 120, 255)])),
+            palette: Rc::new(RefCell::new(DEFAULT_PALETTE.to_vec())),
             options: RefCell::default(),
             plugin_list: RefCell::default(),
             loading: Cell::new(false),
@@ -158,11 +169,14 @@ impl CreatePage {
         *self.plugin_list.borrow_mut() = list;
         self.loading.set(true);
         self.plugin_row.set_model(Some(&gtk::StringList::new(&labels)));
-        if let Some(uuid) = keep {
-            self.select_plugin(&uuid);
+        if let Some(uuid) = &keep {
+            self.select_plugin(uuid);
         }
         self.loading.set(false);
-        self.plugin_changed(None);
+        // Keep the user's option edits unless the motion itself changed.
+        if self.current().map(|p| p.uuid) != keep || self.options.borrow().is_empty() {
+            self.plugin_changed(None);
+        }
         if self.pal_box.first_child().is_none() {
             self.render_palette(ui);
         }
@@ -180,7 +194,9 @@ impl CreatePage {
 
     fn plugin_changed(&self, options: Option<&[Value]>) {
         let p = self.current();
-        self.desc.set_text(p.as_ref().map(|p| p.description.as_str()).unwrap_or_default());
+        let desc = p.as_ref().map(|p| p.description.as_str()).unwrap_or_default();
+        self.desc.set_text(desc);
+        self.desc.set_visible(!desc.is_empty());
         for (_, w) in self.options.borrow_mut().drain(..) {
             self.opt_group.remove(&w.widget());
         }
@@ -249,11 +265,11 @@ impl CreatePage {
             let w = Rc::downgrade(ui);
             rm.connect_clicked(move |_| {
                 let Some(ui) = w.upgrade() else { return };
-                let mut pal = ui.create.palette.borrow_mut();
+                let mut pal = ui.editor.palette.borrow_mut();
                 if pal.len() > 1 && i < pal.len() {
                     pal.remove(i);
                     drop(pal);
-                    ui.create.render_palette(&ui);
+                    ui.editor.render_palette(&ui);
                 }
             });
             bx.append(&btn);
@@ -262,7 +278,35 @@ impl CreatePage {
         }
     }
 
-    pub fn load_effect(&self, ui: &Rc<Ui>, eff: &Value) {
+    /// Open the editor for a new effect.
+    pub fn open_new(&self, ui: &Rc<Ui>) {
+        self.heading.set_title("New effect");
+        self.name.set_text("My effect");
+        *self.palette.borrow_mut() = DEFAULT_PALETTE.to_vec();
+        self.render_palette(ui);
+        self.loading.set(true);
+        self.plugin_row.set_selected(0);
+        self.loading.set(false);
+        self.plugin_changed(None);
+        self.dialog.present(Some(&ui.window));
+    }
+
+    /// Open the editor on a saved motion effect.
+    pub fn open_edit(&self, ui: &Rc<Ui>, eff: &Value) {
+        self.heading.set_title("Edit effect");
+        self.load_effect(ui, eff);
+        self.dialog.present(Some(&ui.window));
+    }
+
+    pub fn is(&self, dialog: &adw::Dialog) -> bool {
+        self.dialog == *dialog
+    }
+
+    pub fn add_toast(&self, toast: adw::Toast) {
+        self.toasts.add_toast(toast);
+    }
+
+    fn load_effect(&self, ui: &Rc<Ui>, eff: &Value) {
         self.name.set_text(eff["animName"].as_str().unwrap_or_default());
         let pal = palette_rgb(&eff["palette"]);
         if !pal.is_empty() {
@@ -297,7 +341,9 @@ impl CreatePage {
     fn save(&self, ui: &Rc<Ui>) {
         let Some(eff) = self.build(ui) else { return };
         let name = eff["animName"].as_str().unwrap_or_default().to_string();
+        let exists = ui.effects.borrow().iter().any(|e| e["animName"] == name.as_str());
         let w = Rc::downgrade(ui);
+        let heading = format!("Replace “{name}”?");
         let do_save = move || {
             let Some(ui) = w.upgrade() else { return };
             let (eff, n, msg) = (eff.clone(), name.clone(), format!("Saved “{name}”"));
@@ -308,26 +354,17 @@ impl CreatePage {
                     nl.select_effect(&n)
                 },
                 move |ui, _| {
+                    // Close first so the toast lands on whatever is underneath.
+                    ui.editor.dialog.close();
                     ui.toast(&msg);
                     ui.refresh(true, false);
                 },
             );
         };
-        let exists = ui.effects.borrow().iter().any(|e| e["animName"] == eff_name(&self.name));
         if exists {
-            confirm(
-                &ui.window,
-                &format!("Replace “{}”?", eff_name(&self.name)),
-                "An effect with this name already exists.",
-                "Replace",
-                do_save,
-            );
+            confirm(&self.dialog, &heading, "An effect with this name already exists.", "Replace", do_save);
         } else {
             do_save();
         }
     }
-}
-
-fn eff_name(entry: &adw::EntryRow) -> String {
-    entry.text().trim().to_string()
 }

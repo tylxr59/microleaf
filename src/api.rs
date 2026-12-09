@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::net::UdpSocket;
+use std::net::{ToSocketAddrs, UdpSocket};
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
@@ -253,7 +253,7 @@ pub fn parse_anim_data(anim_data: &str) -> Option<Frames> {
     for _ in 0..n {
         let id = it.next()?;
         let nframes = it.next()?;
-        let mut seq = Vec::with_capacity(nframes as usize);
+        let mut seq = Vec::with_capacity((nframes as usize).min(it.len() / 5));
         for _ in 0..nframes {
             let (r, g, b, _w, t) = (it.next()?, it.next()?, it.next()?, it.next()?, it.next()?);
             seq.push(((byte(r)?, byte(g)?, byte(b)?), t));
@@ -459,8 +459,13 @@ impl Nanoleaf {
     /// Switch the controller to external control and open a UDP socket for frames.
     pub fn start_stream(&self) -> Result<UdpSocket> {
         self.write("display", json!({ "animType": "extControl", "extControlVersion": "v2" }))?;
-        let sock = UdpSocket::bind(("0.0.0.0", 0))?;
-        sock.connect((self.host.as_str(), self.stream_port))?;
+        let target = (self.host.trim_start_matches('[').trim_end_matches(']'), self.stream_port);
+        let addr = target
+            .to_socket_addrs()?
+            .next()
+            .ok_or_else(|| Error::Unreachable { host: self.host.clone(), reason: "no address found".into() })?;
+        let sock = UdpSocket::bind(if addr.is_ipv6() { "[::]:0" } else { "0.0.0.0:0" })?;
+        sock.connect(addr)?;
         Ok(sock)
     }
 

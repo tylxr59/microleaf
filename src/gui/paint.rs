@@ -3,14 +3,13 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::{Rc, Weak};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use adw::prelude::*;
 use serde_json::Value;
 
 use super::Ui;
 use super::canvas::LayoutCanvas;
-use super::util::{PRESETS, from_rgba, prompt, rgba, swatch_button};
+use super::util::{PRESETS, confirm, from_rgba, prompt, random_hue, rgba, swatch_button};
 use crate::api::{self, Nanoleaf};
 use crate::colors::{Rgb, hsb_to_rgb};
 
@@ -24,31 +23,14 @@ pub struct PaintPage {
     load_row: adw::ComboRow,
     static_names: RefCell<Vec<String>>,
     pub streaming: Cell<bool>,
+    /// A frame is in flight.
     pending: Cell<bool>,
-}
-
-/// Tiny xorshift so "Random" needs no extra dependency.
-fn random_u32() -> u32 {
-    thread_local!(static SEED: Cell<u32> = Cell::new(
-        SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.subsec_nanos() | 1).unwrap_or(0x9E37_79B9)
-    ));
-    SEED.with(|s| {
-        let mut x = s.get();
-        x ^= x << 13;
-        x ^= x >> 17;
-        x ^= x << 5;
-        s.set(x);
-        x
-    })
+    /// The canvas changed while a frame was in flight.
+    dirty: Cell<bool>,
 }
 
 /// A canvas button: label and what it does.
 type CanvasAction = (&'static str, fn(&Rc<Ui>));
-
-/// A random hue in degrees.
-pub fn random_hue() -> f64 {
-    (random_u32() % 360) as f64
-}
 
 impl PaintPage {
     pub fn new(weak: &Weak<Ui>) -> PaintPage {
@@ -59,7 +41,7 @@ impl PaintPage {
         frame.append(&canvas.area);
         root.append(&frame);
 
-        let side = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(12).width_request(300).build();
+        let side = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(18).width_request(320).build();
         side.add_css_class("sidebar");
         root.append(&gtk::ScrolledWindow::builder().child(&side).hscrollbar_policy(gtk::PolicyType::Never).build());
 
@@ -83,7 +65,7 @@ impl PaintPage {
             .min_children_per_line(5)
             .column_spacing(4)
             .row_spacing(4)
-            .margin_top(6)
+            .margin_top(12)
             .build();
         for c in PRESETS {
             let bb = brush_btn.clone();
@@ -93,7 +75,9 @@ impl PaintPage {
 
         let tools = adw::PreferencesGroup::builder().title("Canvas").build();
         side.append(&tools);
-        let grid = gtk::Grid::builder().column_spacing(6).row_spacing(6).column_homogeneous(true).build();
+        // Non-row children sit below the group's rows, so they need their own gap.
+        let grid =
+            gtk::Grid::builder().column_spacing(6).row_spacing(6).column_homogeneous(true).margin_top(12).build();
         let actions: [CanvasAction; 4] = [
             ("Fill all", |ui| ui.paint.fill(ui)),
             ("Clear", |ui| ui.paint.set(ui, BTreeMap::new())),
@@ -131,7 +115,7 @@ impl PaintPage {
         let load_btn = gtk::Button::builder().label("Load").valign(gtk::Align::Center).build();
         load_row.add_suffix(&load_btn);
         out.add(&load_row);
-        let bx = gtk::Box::builder().spacing(6).homogeneous(true).margin_top(6).build();
+        let bx = gtk::Box::builder().spacing(6).homogeneous(true).margin_top(12).build();
         let prev = gtk::Button::with_label("Preview");
         let save = gtk::Button::with_label("Save as…");
         save.add_css_class("suggested-action");
@@ -169,20 +153,9 @@ impl PaintPage {
             let Some(ui) = w.upgrade() else { return };
             let w = Rc::downgrade(&ui);
             prompt(&ui.window, "Save static effect", "", "Effect name", "Save", move |name| {
-                let Some(ui) = w.upgrade() else { return };
-                let eff = ui.paint.effect(&ui, &name);
-                let msg = format!("Saved “{name}”");
-                ui.run(
-                    move |ctx| {
-                        let nl = ctx.nl()?;
-                        nl.add_effect(&eff)?;
-                        nl.select_effect(&name)
-                    },
-                    move |ui, _| {
-                        ui.toast(&msg);
-                        ui.refresh(true, false);
-                    },
-                );
+                if let Some(ui) = w.upgrade() {
+                    ui.paint.save(&ui, name);
+                }
             });
         });
 
@@ -197,6 +170,7 @@ impl PaintPage {
             static_names: RefCell::default(),
             streaming: Cell::new(false),
             pending: Cell::new(false),
+            dirty: Cell::new(false),
         }
     }
 
@@ -282,20 +256,68 @@ impl PaintPage {
         api::static_effect(name, &self.full_frame(ui), self.trans.value() as u32)
     }
 
-    /// Send the canvas to the panels if live mode is on (one frame in flight at a time).
+    /// Save the canvas as a static effect and play it, confirming before
+    /// replacing an existing one.
+    fn save(&self, ui: &Rc<Ui>, name: String) {
+        let eff = self.effect(ui, &name);
+        let exists = ui.effects.borrow().iter().any(|e| e["animName"] == name.as_str());
+        let heading = format!("Replace “{name}”?");
+        let w = Rc::downgrade(ui);
+        let do_save = move || {
+            let Some(ui) = w.upgrade() else { return };
+            let (eff, n, msg) = (eff.clone(), name.clone(), format!("Saved “{name}”"));
+            ui.run(
+                move |ctx| {
+                    let nl = ctx.nl()?;
+                    nl.add_effect(&eff)?;
+                    nl.select_effect(&n)
+                },
+                move |ui, _| {
+                    ui.toast(&msg);
+                    ui.refresh(true, false);
+                },
+            );
+        };
+        if exists {
+            confirm(&ui.window, &heading, "An effect with this name already exists.", "Replace", do_save);
+        } else {
+            do_save();
+        }
+    }
+
+    /// Send the canvas to the panels if live mode is on. One frame is in
+    /// flight at a time; changes made meanwhile go out when it lands.
     fn push(&self, ui: &Rc<Ui>) {
-        if !self.streaming.get() || self.pending.replace(true) {
+        if !self.streaming.get() {
             return;
         }
+        if self.pending.replace(true) {
+            self.dirty.set(true);
+            return;
+        }
+        self.dirty.set(false);
         let frame = self.full_frame(ui);
+        let done = |ui: &Rc<Ui>| {
+            ui.paint.pending.set(false);
+            if ui.paint.dirty.take() {
+                ui.paint.push(ui);
+            }
+        };
         ui.run_full(
             move |ctx| match &ctx.stream {
                 Some(sock) => Nanoleaf::send_frame(sock, &frame, 1),
                 None => Ok(()),
             },
-            |ui, _| ui.paint.pending.set(false),
-            |ui, _| ui.paint.pending.set(false),
+            move |ui, _| done(ui),
+            move |ui, _| done(ui),
         );
+    }
+
+    /// Turn live mode off without restoring the previous effect (the device
+    /// is going away). The worker drops the socket with the connection.
+    pub fn stop_streaming(&self) {
+        self.streaming.set(false);
+        self.live.set_active(false);
     }
 
     fn live_toggled(&self, ui: &Rc<Ui>) {

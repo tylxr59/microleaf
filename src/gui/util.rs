@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::f64::consts::PI;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use adw::prelude::*;
 use gtk::{gdk, glib};
@@ -96,12 +96,24 @@ pub fn value_scale(lo: f64, hi: f64, step: f64) -> (gtk::Box, gtk::Scale) {
     (bx, scale)
 }
 
-pub fn scale_row(title: &str, lo: f64, hi: f64, step: f64) -> (adw::ActionRow, gtk::Scale) {
-    let row = adw::ActionRow::builder().title(title).build();
-    let (bx, scale) = value_scale(lo, hi, step);
-    scale.set_size_request(260, -1);
-    row.add_suffix(&bx);
-    (row, scale)
+/// Tiny xorshift so "Random" needs no extra dependency.
+fn random_u32() -> u32 {
+    thread_local!(static SEED: Cell<u32> = Cell::new(
+        SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.subsec_nanos() | 1).unwrap_or(0x9E37_79B9)
+    ));
+    SEED.with(|s| {
+        let mut x = s.get();
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        s.set(x);
+        x
+    })
+}
+
+/// A random hue in degrees.
+pub fn random_hue() -> f64 {
+    (random_u32() % 360) as f64
 }
 
 pub fn flat_icon_button(icon_name: &str, tooltip: &str) -> gtk::Button {

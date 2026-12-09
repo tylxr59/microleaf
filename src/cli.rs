@@ -24,13 +24,21 @@ pub struct Cli {
     pub command: Option<Command>,
 }
 
+/// A duration in seconds: finite and not negative (`Duration` panics otherwise).
+fn seconds(text: &str) -> Result<f64, String> {
+    match text.parse::<f64>() {
+        Ok(s) if s.is_finite() && s >= 0.0 => Ok(s),
+        _ => Err(format!("expected a number of seconds, got '{text}'")),
+    }
+}
+
 #[derive(Subcommand, Debug)]
 pub enum Command {
     /// Open the desktop app (the default with no command)
     Gui,
     /// Find controllers via mDNS
     Discover {
-        #[arg(long, default_value_t = 3.0)]
+        #[arg(long, default_value_t = 3.0, value_parser = seconds)]
         timeout: f64,
     },
     /// Pair with a controller (hold its power button 5-7 s)
@@ -41,7 +49,7 @@ pub enum Command {
         #[arg(long)]
         name: Option<String>,
         /// Seconds to keep retrying while you hold the button
-        #[arg(long, default_value_t = 60.0)]
+        #[arg(long, default_value_t = 60.0, value_parser = seconds)]
         wait: f64,
     },
     /// List paired devices

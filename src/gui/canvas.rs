@@ -43,14 +43,20 @@ pub struct LayoutCanvas {
 }
 
 impl LayoutCanvas {
-    pub fn new() -> LayoutCanvas {
+    /// A read-only view of the layout (no painting, no hover).
+    pub fn preview() -> LayoutCanvas {
         let area =
             gtk::DrawingArea::builder().hexpand(true).vexpand(true).content_width(320).content_height(320).build();
-        area.set_cursor_from_name(Some("crosshair"));
         let canvas = LayoutCanvas { area, state: Rc::default(), on_panel: Rc::default() };
-
         let state = canvas.state.clone();
         canvas.area.set_draw_func(move |area, cr, w, h| draw(&mut state.borrow_mut(), area, cr, w as f64, h as f64));
+        canvas
+    }
+
+    /// A paintable view: left-click/drag paints, right-click picks.
+    pub fn new() -> LayoutCanvas {
+        let canvas = LayoutCanvas::preview();
+        canvas.area.set_cursor_from_name(Some("crosshair"));
 
         let drag = gtk::GestureDrag::builder().button(gdk::BUTTON_PRIMARY).build();
         let c = canvas.clone();

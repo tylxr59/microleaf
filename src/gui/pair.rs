@@ -86,8 +86,8 @@ pub fn open(ui: &Rc<Ui>) {
                         .activatable(true)
                         .use_markup(false)
                         .build();
-                    let (h, ip) = (host.clone(), f.ip.clone());
-                    row.connect_activated(move |_| h.set_text(&ip));
+                    let (h, target) = (host.clone(), format_target(&f.ip, f.port));
+                    row.connect_activated(move |_| h.set_text(&target));
                     found.append(&row);
                 }
             });
@@ -108,21 +108,26 @@ pub fn open(ui: &Rc<Ui>) {
         status.set_text("Waiting… hold the power button for 5–7 seconds until the lights flash.");
         let (w, d, btn, status, cancel) = (w.clone(), d.clone(), btn.clone(), status.clone(), cancel.clone());
         glib::spawn_future_local(async move {
-            let res = background(move || wait_for_token(&target, &cancel)).await;
+            let res = background(move || {
+                let (host, port) = parse_target(&target);
+                wait_for_token(&host, port, &cancel)
+            })
+            .await;
             let Some(ui) = w.upgrade() else { return };
             match res {
                 Some(Ok(Some(dev))) => {
+                    // Close first so toasts land on whatever is underneath.
+                    d.close();
                     if let Err(e) = ui.store.borrow_mut().upsert(dev.clone()) {
                         ui.toast(&format!("Couldn't save settings: {e}"));
                     }
                     ui.toast(&format!("Paired {}", dev.name));
                     ui.use_device(dev);
-                    d.close();
                 }
                 Some(Ok(None)) | None => {} // dialog closed
                 Some(Err(e)) => {
                     btn.set_sensitive(true);
-                    status.set_text(&e.to_string());
+                    status.set_text(&e);
                 }
             }
         });
@@ -131,26 +136,63 @@ pub fn open(ui: &Rc<Ui>) {
     dialog.present(Some(&ui.window));
 }
 
+/// `host` or `host:port` (IPv6 as `[addr]:port`) for the address field.
+fn format_target(host: &str, port: u16) -> String {
+    match (port, host.contains(':')) {
+        (API_PORT, _) => host.to_string(),
+        (_, true) => format!("[{host}]:{port}"),
+        (_, false) => format!("{host}:{port}"),
+    }
+}
+
+/// Split the address field into host and port (default [`API_PORT`]).
+fn parse_target(text: &str) -> (String, u16) {
+    if let Some(rest) = text.strip_prefix('[')
+        && let Some((host, tail)) = rest.split_once(']')
+    {
+        let port = tail.strip_prefix(':').and_then(|p| p.parse().ok()).unwrap_or(API_PORT);
+        return (host.to_string(), port);
+    }
+    match text.split_once(':') {
+        // Exactly one colon: IPv4 or a hostname with a port. More is bare IPv6.
+        Some((host, port)) if !port.contains(':') => (host.to_string(), port.parse().unwrap_or(API_PORT)),
+        _ => (text.to_string(), API_PORT),
+    }
+}
+
 /// Poll POST /new until the user opens the pairing window (60 s), or cancel.
-fn wait_for_token(host: &str, cancel: &AtomicBool) -> api::Result<Option<Device>> {
+fn wait_for_token(host: &str, port: u16, cancel: &AtomicBool) -> Result<Option<Device>, String> {
     let deadline = Instant::now() + Duration::from_secs(60);
     let token = loop {
         if cancel.load(Ordering::Relaxed) {
             return Ok(None);
         }
-        match api::pair(host, API_PORT, api::DEFAULT_TIMEOUT) {
+        match api::pair(host, port, api::DEFAULT_TIMEOUT) {
             Ok(t) => break t,
             Err(api::Error::PairingNotActive) if Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_secs(1))
             }
             Err(api::Error::PairingNotActive) => {
-                return Err(api::Error::Protocol("timed out waiting for pairing mode".into()));
+                return Err("Timed out. Hold the power button until the lights flash, then try again.".into());
             }
-            Err(e) => return Err(e),
+            Err(e) => return Err(e.to_string()),
         }
     };
-    let info = Nanoleaf::new(host, &token, API_PORT).info()?;
+    let info = Nanoleaf::new(host, &token, port).info().map_err(|e| e.to_string())?;
     let s = |k: &str| info[k].as_str().unwrap_or_default().to_string();
     let name = Some(s("name")).filter(|n| !n.is_empty()).unwrap_or_else(|| host.to_string());
-    Ok(Some(Device { name, host: host.to_string(), token, port: API_PORT, model: s("model") }))
+    Ok(Some(Device { name, host: host.to_string(), token, port, model: s("model") }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn targets_round_trip() {
+        for (host, port) in [("192.0.2.7", API_PORT), ("192.0.2.7", 16999), ("fe80::1", 16999), ("fe80::1", API_PORT)] {
+            assert_eq!(parse_target(&format_target(host, port)), (host.to_string(), port));
+        }
+        assert_eq!(parse_target("nanoleaf.local:8080"), ("nanoleaf.local".into(), 8080));
+    }
 }

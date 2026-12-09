@@ -2,10 +2,6 @@
 /dist/
 /build/
 
-# Dependencies and environments
-node_modules/
-.venv/
-
 # Editor and OS files
 .DS_Store
 .idea/

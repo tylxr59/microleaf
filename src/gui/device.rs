@@ -1,4 +1,5 @@
-//! Controller info, orientation, identify and paired-device management.
+//! Device settings dialog: controller info, orientation, identify and
+//! paired-device management. Opened from the header's device menu.
 
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
@@ -8,17 +9,19 @@ use adw::prelude::*;
 use super::util::{confirm, flat_icon_button};
 use super::{Ui, pair};
 
-pub struct DevicePage {
-    pub root: adw::PreferencesPage,
+pub struct DeviceSettings {
+    dialog: adw::PreferencesDialog,
     rows: Vec<(&'static str, adw::ActionRow)>,
     orient: adw::SpinRow,
     dev_group: adw::PreferencesGroup,
     dev_rows: RefCell<Vec<adw::ActionRow>>,
 }
 
-impl DevicePage {
-    pub fn new(weak: &Weak<Ui>) -> DevicePage {
+impl DeviceSettings {
+    pub fn new(weak: &Weak<Ui>) -> DeviceSettings {
         let root = adw::PreferencesPage::new();
+        let dialog = adw::PreferencesDialog::builder().title("Device Settings").content_width(520).build();
+        dialog.add(&root);
         let info = adw::PreferencesGroup::builder().title("Controller").build();
         root.add(&info);
         let rows: Vec<_> = [
@@ -85,7 +88,15 @@ impl DevicePage {
             }
         });
 
-        DevicePage { root, rows, orient, dev_group, dev_rows: RefCell::default() }
+        DeviceSettings { dialog, rows, orient, dev_group, dev_rows: RefCell::default() }
+    }
+
+    pub fn open(&self, ui: &Ui) {
+        self.dialog.present(Some(&ui.window));
+    }
+
+    pub fn close(&self) {
+        self.dialog.close();
     }
 
     fn row(&self, key: &str) -> Option<&adw::ActionRow> {
@@ -147,7 +158,7 @@ impl DevicePage {
                 let Some(ui) = w.upgrade() else { return };
                 let (w, host) = (Rc::downgrade(&ui), host.clone());
                 confirm(
-                    &ui.window,
+                    &ui.device_settings.dialog,
                     &format!("Forget “{name}”?"),
                     "You'll need to pair it again to use it.",
                     "Forget",

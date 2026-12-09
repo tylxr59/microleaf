@@ -16,7 +16,7 @@ cargo fmt && cargo clippy --all-targets -- -D warnings
 cargo clippy --all-targets --no-default-features -- -D warnings
 cargo test                                  # unit tests + mock-backed API/CLI tests
 sudo packaging/install-build-deps.sh && packaging/build-appimage.sh   # Ubuntu 24.04 only
-MICROLEAF_SCREENSHOTS=/tmp/shots:effects,paint GDK_BACKEND=broadway BROADWAY_DISPLAY=:5 cargo run  # headless page renders (run gtk4-broadwayd :5 first)
+MICROLEAF_SCREENSHOTS=/tmp/shots:home,effects,paint,editor,settings GDK_BACKEND=broadway BROADWAY_DISPLAY=:5 cargo run  # headless page renders (run gtk4-broadwayd :5 first)
 ```
 
 ## Conventions and pitfalls

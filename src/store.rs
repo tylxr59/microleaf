@@ -72,7 +72,7 @@ impl Store {
             fs::create_dir_all(dir)?;
         }
         let file = File { default: self.default.clone(), devices: self.devices.clone() };
-        let tmp = self.path.with_extension("tmp");
+        let tmp = self.path.with_extension(format!("{}.tmp", std::process::id()));
         {
             let mut f = OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
             f.write_all(serde_json::to_string_pretty(&file).map_err(std::io::Error::other)?.as_bytes())?;
