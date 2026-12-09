@@ -1,5 +1,8 @@
 name: Release
 
+# The only workflow that builds the AppImage and CLI binary: runs when a v*
+# tag is pushed (or by hand for an existing tag) and publishes a GitHub Release.
+
 on:
   push:
     tags: ["v*"]
@@ -54,13 +57,21 @@ jobs:
             exit 1
           fi
 
-      - name: Lint and test
+      - name: Format, lint and test
         run: |
+          cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --all-targets --no-default-features -- -D warnings
           cargo test --locked
+          cargo test --locked --no-default-features
 
       - name: Build AppImage and CLI binary
         run: packaging/build-appimage.sh
+
+      - name: Smoke-test artifacts
+        run: |
+          APPIMAGE_EXTRACT_AND_RUN=1 dist/microleaf-*.AppImage --help
+          dist/microleaf-cli-*-linux --version
 
       - name: Publish GitHub release
         env:
