@@ -88,6 +88,7 @@ linuxdeploy-$arch.AppImage \
   "${libs[@]}" "${deps[@]}" \
   --desktop-file "$appdir/usr/share/applications/microleaf.desktop" \
   --icon-file "$appdir/usr/share/icons/hicolor/256x256/apps/microleaf.png" \
+  --custom-apprun "$root/packaging/AppRun" \
   --plugin gtk
 
 rm -rf "$appdir/AppRun" "$appdir/AppRun.wrapped" "$appdir/apprun-hooks"
