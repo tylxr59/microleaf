@@ -5,7 +5,7 @@
 <h1 align="center">microleaf</h1>
 
 <p align="center">
-  A small Linux desktop app and CLI for controlling Nanoleaf panels on your own network, with no cloud account.
+  A lightweight Linux desktop app and CLI for controlling Nanoleaf panels locally—no cloud account required.
 </p>
 
 <p align="center">
@@ -15,66 +15,77 @@
 
 ---
 
-Nanoleaf's official app only runs on phones, and it needs the phone and the panels to see each other over Wi-Fi. microleaf talks to the controller's documented local API (HTTP on port 16021, UDP streaming on port 60222) from a Linux desktop instead. It's a GTK 4 / libadwaita app plus a CLI for scripting. I built it because my panels were set up on a network my phone couldn't reach.
+Nanoleaf's official app is phone-only and expects your phone and panels to live on the same Wi-Fi network. **microleaf** lets you control your panels straight from a Linux desktop over Nanoleaf's documented local OpenAPI (HTTP on port 16021, UDP streaming on port 60222). Written in Rust with a GTK 4 / libadwaita interface and a built-in CLI, it started as a way to manage panels sitting on a network my phone couldn't reach.
 
 <p align="center">
-  <img src="assets/screenshot.png" alt="microleaf painting individual panels" width="720">
+  <img src="assets/screenshot.png" alt="microleaf Home page: a live preview of the panel layout beside effect and color controls" width="720">
 </p>
 
-## Highlights
+## What it does
 
-- **Paint panels.** Click or drag to color individual panels, see it live on the wall, and save it as an effect.
-- **Design motion effects.** Pick any motion the controller supports (Flow, Wheel, Burst, Fade, Random, Highlight, and the music-reactive ones), then build a palette and tune its options.
-- **Manage what's on the controller.** Play, rename and delete effects, set a solid color or white temperature, adjust brightness, and rotate layouts.
-- **Scriptable.** Every basic action is a CLI command, including backing up and restoring all effects as JSON.
+- **Everyday control.** The Home page shows a live preview of your panel layout and what's playing on it. From there you can toggle power, adjust brightness, switch effects, or set a solid color or white color temperature.
+- **Paint individual panels.** Click or drag across your layout to color panels one by one, stream changes live to the wall over UDP, and save the result as a static effect.
+- **Manage and build effects.** Browse, play, rename, and delete saved effects, or create custom motion effects using the controller's built-in plugins (Flow, Wheel, Burst, Fade, Random, Highlight, and music-reactive rhythm plugins) with your own palettes and options.
+- **Multi-device & layout settings.** Pair and switch between controllers, identify panels by flashing them, and adjust global orientation to match how they're mounted.
+- **Scriptable CLI.** Run any common action from the terminal—including backing up and restoring all effects as JSON—with a single binary.
 
-## Quick start
+## Getting started
 
-Download the AppImage from the [latest release](https://github.com/tylxr59/microleaf/releases/latest), then:
+Download the AppImage from the [latest release](https://github.com/tylxr59/microleaf/releases/latest) and run it:
 
 ```sh
 chmod +x microleaf-*-x86_64.AppImage
 ./microleaf-*-x86_64.AppImage
 ```
 
-Click **Pair a device**, enter the controller's IP address (or pick it from the scan), and hold the controller's power button for 5–7 seconds until the lights flash.
+To pair your panels, click **Pair a device**, pick a controller from the mDNS scan (or enter its IP address manually), click **Pair**, and hold the controller's power button for 5–7 seconds until the lights flash.
 
-The AppImage is built on Ubuntu 24.04 and needs glibc 2.39 or newer.
+The AppImage is built on Ubuntu 24.04 and requires glibc 2.39 or newer. If you only want the terminal tool, each release also includes `microleaf-cli-<version>-x86_64-linux`, a standalone CLI binary with no GTK dependency.
 
-## Usage
+## CLI usage
 
-The same AppImage runs the CLI when the first argument is `cli`:
+Launching `microleaf` with no arguments opens the desktop app; passing a subcommand runs the CLI instead:
 
 ```sh
-./microleaf.AppImage cli pair 192.168.1.50   # hold the power button while this waits
-./microleaf.AppImage cli effects               # list effects; * marks the active one
-./microleaf.AppImage cli effects set Prism
-./microleaf.AppImage cli color ff8800
-./microleaf.AppImage cli paint --all 000000 101=ff0000 102=0000ff --save "Red and blue"
-./microleaf.AppImage cli effects export > effects.json
+microleaf discover                           # find controllers on the local network
+microleaf pair 192.168.1.50                  # waits while you hold the power button
+microleaf info                               # print power, brightness, color, and active effect
+microleaf effects                            # list saved effects (* marks the active one)
+microleaf effects set Prism
+microleaf color ff8800
+microleaf ct 3500
+microleaf paint --all 000000 101=ff0000 102=0000ff --save "Red and blue"
+microleaf effects export > effects.json
+microleaf effects import effects.json
 ```
 
-Run `cli --help` for the full list. Paired devices and their auth tokens are stored in `~/.config/microleaf/devices.json` (readable only by you).
+The AppImage accepts the same subcommands (`./microleaf-*.AppImage effects`). Use `-d <name-or-ip>` to target a specific controller when more than one is paired, or run `microleaf --help` for the full command list.
 
-### Running from source
+Paired devices and auth tokens are saved in `~/.config/microleaf/devices.json` (respecting `XDG_CONFIG_HOME`) with `0600` permissions.
 
-Needs Python 3.11+ and, for the GUI, PyGObject with GTK 4.12+ and libadwaita 1.5+ (Arch: `python-gobject gtk4 libadwaita`; Debian/Ubuntu: `python3-gi gir1.2-gtk-4.0 gir1.2-adw-1`).
+## Building from source
+
+Building requires Rust 1.92+ (via [rustup](https://rustup.rs)). For the desktop app, you'll also need GTK 4.12+ and libadwaita 1.5+ development files:
+
+- **Debian / Ubuntu:** `libgtk-4-dev libadwaita-1-dev`
+- **Arch Linux:** `gtk4 libadwaita`
+- **Fedora:** `gtk4-devel libadwaita-devel`
 
 ```sh
-python3 -m microleaf gui   # desktop app
-python3 -m microleaf info  # CLI
-./install.sh               # optional: launchers in ~/.local/bin and a menu entry
+cargo run --release                          # build and launch the desktop app
+cargo build --release --no-default-features  # CLI-only binary (no GTK required)
+./install.sh                                 # install to ~/.local/bin/microleaf + desktop entry
 ```
 
 ## Troubleshooting
 
-- **The app can't reach the controller.** The computer needs TCP 16021 to the controller, and UDP 60222 for live painting. If the panels are on a separate VLAN, allow that traffic in your firewall.
-- **Discovery finds nothing.** mDNS doesn't cross VLANs unless your router reflects it. Enter the IP address instead.
-- **Pairing times out.** The pairing window only stays open for about 30 seconds after the lights flash. Start pairing first, then hold the button.
-- **Not included.** Schedules, multi-device scenes, Matter/Thread setup and screen mirroring go through Nanoleaf's cloud and app, not the local API.
+- **Can't reach the controller.** microleaf needs TCP `16021` to talk to the controller, plus UDP `60222` for live panel painting. If your panels are on a separate VLAN, allow those ports in your firewall.
+- **Discovery finds nothing.** mDNS (`_nanoleafapi._tcp`) stays on the local broadcast domain unless your router reflects it across VLANs. Enter the controller's IP address directly instead.
+- **Pairing times out.** The pairing window stays open for roughly 30 seconds after the controller's LEDs flash. Start pairing in microleaf first, then hold the power button.
+- **Out of scope.** Schedules, multi-device scenes, Matter/Thread onboarding, and screen mirroring rely on Nanoleaf's cloud or mobile app rather than the local OpenAPI, so microleaf doesn't implement them.
 
-microleaf isn't affiliated with or endorsed by Nanoleaf.
+*microleaf is an independent project and is not affiliated with or endorsed by Nanoleaf.*
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE).

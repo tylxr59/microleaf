@@ -2,10 +2,6 @@
 /dist/
 /build/
 
-# Dependencies and environments
-node_modules/
-.venv/
-
 # Editor and OS files
 .DS_Store
 .idea/
@@ -15,7 +11,5 @@ node_modules/
 # Local secrets
 .env
 
-# Python
-__pycache__/
-*.pyc
-*.egg-info/
+# Rust
+/target/

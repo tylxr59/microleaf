@@ -1,5 +1,7 @@
 name: CI
 
+# Checks only. Release artifacts (AppImage, CLI binary) are built by
+# release.yml when a v* tag is pushed.
 on:
   push:
     branches: [main]
@@ -9,8 +11,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
-  build:
+  check:
     runs-on: ubuntu-24.04
     steps:
       - name: Check out source
@@ -19,20 +28,23 @@ jobs:
       - name: Install build dependencies
         run: sudo packaging/install-build-deps.sh
 
-      - name: Run tests
-        run: python3 -m unittest discover -v tests
-
-      - name: Build AppImage
-        run: packaging/build-appimage.sh
-
-      - name: Smoke-test AppImage CLI
+      - name: Set up Rust
         run: |
-          chmod +x dist/*.AppImage
-          APPIMAGE_EXTRACT_AND_RUN=1 dist/*.AppImage cli --help
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
 
-      - name: Upload AppImage
-        uses: actions/upload-artifact@v4
-        with:
-          name: microleaf-appimage
-          path: dist/*
-          if-no-files-found: error
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Lint
+        run: |
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --all-targets --no-default-features -- -D warnings
+
+      - name: Test
+        run: |
+          cargo test --locked
+          cargo test --locked --no-default-features
