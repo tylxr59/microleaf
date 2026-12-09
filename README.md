@@ -31,16 +31,16 @@ Nanoleaf's official app is phone-only and expects your phone and panels to live 
 
 ## Getting started
 
-Download the AppImage from the [latest release](https://github.com/tylxr59/microleaf/releases/latest) and run it:
+Download [`microleaf-x86_64.AppImage`](https://github.com/tylxr59/microleaf/releases/latest/download/microleaf-x86_64.AppImage) from the [latest release](https://github.com/tylxr59/microleaf/releases/latest) and run it:
 
 ```sh
-chmod +x microleaf-*-x86_64.AppImage
-./microleaf-*-x86_64.AppImage
+chmod +x microleaf-x86_64.AppImage
+./microleaf-x86_64.AppImage
 ```
 
 To pair your panels, click **Pair a device**, pick a controller from the mDNS scan (or enter its IP address manually), click **Pair**, and hold the controller's power button for 5–7 seconds until the lights flash.
 
-The AppImage is built on Ubuntu 24.04 and requires glibc 2.39 or newer. If you only want the terminal tool, each release also includes `microleaf-cli-<version>-x86_64-linux`, a standalone CLI binary with no GTK dependency.
+The AppImage is built on Ubuntu 24.04 and requires glibc 2.39 or newer. If you only want the terminal tool, each release also includes `microleaf-cli-x86_64-linux`, a standalone CLI binary with no GTK dependency.
 
 ## CLI usage
 
@@ -59,7 +59,7 @@ microleaf effects export > effects.json
 microleaf effects import effects.json
 ```
 
-The AppImage accepts the same subcommands (`./microleaf-*.AppImage effects`). Use `-d <name-or-ip>` to target a specific controller when more than one is paired, or run `microleaf --help` for the full command list.
+The AppImage accepts the same subcommands (`./microleaf-x86_64.AppImage effects`). Use `-d <name-or-ip>` to target a specific controller when more than one is paired, or run `microleaf --help` for the full command list.
 
 Paired devices and auth tokens are saved in `~/.config/microleaf/devices.json` (respecting `XDG_CONFIG_HOME`) with `0600` permissions.
 

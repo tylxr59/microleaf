@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# Build dist/microleaf-<version>-x86_64.AppImage (GUI + CLI) and
-# dist/microleaf-cli-<version>-x86_64-linux (CLI only, no GTK needed).
+# Build dist/microleaf-x86_64.AppImage (GUI + CLI) and
+# dist/microleaf-cli-x86_64-linux (CLI only, no GTK needed).
+#
+# File names carry no version so every release has the same download URL
+# (releases/latest/download/<name>) and app managers can track the file.
 #
 # Meant for Ubuntu 24.04 (what CI uses): the AppImage bundles that release's
 # GTK 4 and libadwaita, so it runs on distros with glibc >= 2.39.
@@ -25,7 +28,7 @@ mkdir -p "$work/tools" "$out"
 install -Dm755 "$root/target/release/microleaf" "$appdir/usr/bin/microleaf"
 install -Dm644 "$root/packaging/microleaf.desktop" "$appdir/usr/share/applications/microleaf.desktop"
 install -Dm644 "$root/packaging/microleaf.png" "$appdir/usr/share/icons/hicolor/256x256/apps/microleaf.png"
-install -Dm755 "$work/cli-target/release/microleaf" "$out/microleaf-cli-$version-$arch-linux"
+install -Dm755 "$work/cli-target/release/microleaf" "$out/microleaf-cli-$arch-linux"
 
 cd "$work/tools"
 fetch() { [ -x "$2" ] || { wget -q -O "$2" "$1"; chmod +x "$2"; }; }
@@ -51,9 +54,9 @@ DEPLOY_GTK_VERSION=4 linuxdeploy-$arch.AppImage \
 rm -rf "$appdir/AppRun" "$appdir/AppRun.wrapped" "$appdir/apprun-hooks"
 install -m755 "$root/packaging/AppRun" "$appdir/AppRun"
 
-output="$out/microleaf-$version-$arch.AppImage"
+output="$out/microleaf-$arch.AppImage"
 ARCH=$arch appimagetool-$arch.AppImage --no-appstream \
-  -u "gh-releases-zsync|tylxr59|microleaf|latest|microleaf-*-$arch.AppImage.zsync" \
+  -u "gh-releases-zsync|tylxr59|microleaf|latest|microleaf-$arch.AppImage.zsync" \
   "$appdir" "$output"
 for z in "$work/$(basename "$output").zsync" "$PWD/$(basename "$output").zsync"; do
   [ -f "$z" ] && [ "$z" != "$output.zsync" ] && mv "$z" "$out/"

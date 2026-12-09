@@ -70,8 +70,8 @@ jobs:
 
       - name: Smoke-test artifacts
         run: |
-          APPIMAGE_EXTRACT_AND_RUN=1 dist/microleaf-*.AppImage --help
-          dist/microleaf-cli-*-linux --version
+          APPIMAGE_EXTRACT_AND_RUN=1 dist/microleaf-x86_64.AppImage --help
+          dist/microleaf-cli-x86_64-linux --version
 
       - name: Publish GitHub release
         env:
