@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "microleaf"
+version = "0.1.0"
+description = "Local-only Nanoleaf controller for Linux (GTK4/libadwaita + CLI)"
+requires-python = ">=3.11"
+readme = "README.md"
+# The GUI needs PyGObject with GTK 4 and libadwaita from the system
+# (Arch: python-gobject gtk4 libadwaita). The CLI uses only the stdlib.
+
+[project.scripts]
+microleaf = "microleaf.cli:main"
+
+[project.gui-scripts]
+microleaf-gtk = "microleaf.gui.app:main"
+
+[tool.setuptools.packages.find]
+include = ["microleaf*"]

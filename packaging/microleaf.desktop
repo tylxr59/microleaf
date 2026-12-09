@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=microleaf
+Comment=Control Nanoleaf panels on your local network
+Exec=microleaf
+Icon=microleaf
+Terminal=false
+Categories=Utility;
+Keywords=nanoleaf;lights;panels;
+StartupWMClass=dev.microleaf.Microleaf

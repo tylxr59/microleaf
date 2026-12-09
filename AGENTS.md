@@ -4,25 +4,30 @@ Brief orientation for contributors and coding agents. Keep this file short and d
 
 ## Stack
 
-One or two sentences on the runtime, language, and key architectural boundaries.
+Python 3.11+ with only the standard library for the API client, discovery and CLI (`microleaf/`), and PyGObject (GTK 4 + libadwaita) for the GUI (`microleaf/gui/`). It talks to the Nanoleaf OpenAPI: HTTP on 16021, UDP extControl v2 streaming on 60222.
 
 ## Commands
 
 ```sh
-# dev server / local run
-# tests
-# lint / typecheck
-# production build
+python3 -m microleaf gui                  # run the desktop app
+python3 -m microleaf --help               # CLI
+python3 tests/mock_nanoleaf.py 16021      # fake Shapes controller (token in the file)
+python3 -m unittest discover -v tests     # tests (no pytest)
+sudo packaging/install-build-deps.sh && packaging/build-appimage.sh   # AppImage, Ubuntu 24.04 only
 ```
 
 ## Conventions and pitfalls
 
-- Non-obvious constraints, invariants, or generated files that must stay in sync.
-- Stylistic preferences worth preserving across changes.
-- Things that look safe to change but aren't.
+- Keep `microleaf/` (minus `gui/`) free of third-party imports; the CLI must work without GTK.
+- All device calls from the GUI go through `MainWindow.run` / `Worker`, a single background thread, so requests are serialized and the UI never blocks. Set `win.syncing` while pushing device state into widgets so their change handlers don't echo it back.
+- The controller doesn't report plugin option schemas. Options come from saved effects using that plugin, falling back to `plugins.DEFAULT_OPTIONS`.
+- Panel geometry infers polygon rotation from edge-sharing neighbours (`geometry.py`) because `o` conventions differ between product lines. Test with real layouts before changing it.
+- Don't put real device names, IDs, IPs or tokens in tests, the mock or screenshots; use placeholders like "Shapes 1234".
+- The AppImage bundles Ubuntu 24.04's Python and GTK. `packaging/AppRun` unsets the GTK plugin's forced `GDK_BACKEND=x11` unless the user set one.
+- GUI pages require libadwaita 1.5+ (`Adw.AlertDialog`, `Adw.Dialog`) and GTK 4.12+.
 
 ## Releases
 
-1. Bump the version in `<version-file>` (if applicable).
+1. Bump the version in `pyproject.toml` and `microleaf/__init__.py` (they must match).
 2. Push a matching `v<version>` tag.
-3. `.github/workflows/release.yml` builds artifacts and publishes the GitHub Release with generated notes.
+3. `.github/workflows/release.yml` checks the versions, runs tests, builds the AppImage (plus `.zsync`) and publishes the GitHub Release with generated notes.
