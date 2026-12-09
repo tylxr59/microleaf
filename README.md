@@ -74,7 +74,6 @@ Building requires Rust 1.92+ (via [rustup](https://rustup.rs)). For the desktop 
 ```sh
 cargo run --release                          # build and launch the desktop app
 cargo build --release --no-default-features  # CLI-only binary (no GTK required)
-./install.sh                                 # install to ~/.local/bin/microleaf + desktop entry
 ```
 
 ## Troubleshooting
