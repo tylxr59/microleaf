@@ -15,7 +15,5 @@ node_modules/
 # Local secrets
 .env
 
-# Python
-__pycache__/
-*.pyc
-*.egg-info/
+# Rust
+/target/

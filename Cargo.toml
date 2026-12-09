@@ -1,0 +1,41 @@
+[package]
+name = "microleaf"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.92"
+description = "Linux desktop app and CLI for controlling Nanoleaf panels locally, no cloud account"
+license = "MIT"
+repository = "https://github.com/tylxr59/microleaf"
+readme = "README.md"
+keywords = ["nanoleaf", "gtk4", "libadwaita", "lighting"]
+categories = ["command-line-utilities", "gui"]
+
+[features]
+default = ["gui"]
+# The GUI needs GTK >= 4.12 and libadwaita >= 1.5 (Ubuntu 24.04 or newer).
+gui = ["dep:gtk", "dep:adw", "dep:async-channel"]
+
+[dependencies]
+clap = { version = "4.6", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Plain HTTP only: the Nanoleaf API has no TLS, so leave rustls out.
+ureq = { version = "3.6", default-features = false, features = ["json"] }
+
+gtk = { package = "gtk4", version = "0.11", features = ["v4_12"], optional = true }
+adw = { package = "libadwaita", version = "0.9", features = ["v1_5"], optional = true }
+async-channel = { version = "2.5", optional = true }
+
+[dev-dependencies]
+tiny_http = "0.12"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

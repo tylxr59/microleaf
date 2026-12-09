@@ -15,7 +15,7 @@
 
 ---
 
-Nanoleaf's official app only runs on phones, and it needs the phone and the panels to see each other over Wi-Fi. microleaf talks to the controller's documented local API (HTTP on port 16021, UDP streaming on port 60222) from a Linux desktop instead. It's a GTK 4 / libadwaita app plus a CLI for scripting. I built it because my panels were set up on a network my phone couldn't reach.
+Nanoleaf's official app only runs on phones, and it needs the phone and the panels to see each other over Wi-Fi. microleaf talks to the controller's documented local API (HTTP on port 16021, UDP streaming on port 60222) from a Linux desktop instead. It's a GTK 4 / libadwaita app plus a CLI for scripting, written in Rust. I built it because my panels were set up on a network my phone couldn't reach.
 
 <p align="center">
   <img src="assets/screenshot.png" alt="microleaf painting individual panels" width="720">
@@ -39,31 +39,31 @@ chmod +x microleaf-*-x86_64.AppImage
 
 Click **Pair a device**, enter the controller's IP address (or pick it from the scan), and hold the controller's power button for 5–7 seconds until the lights flash.
 
-The AppImage is built on Ubuntu 24.04 and needs glibc 2.39 or newer.
+The AppImage is built on Ubuntu 24.04 and needs glibc 2.39 or newer. Each release also has `microleaf-cli-<version>-x86_64-linux`, a single CLI binary with no GTK dependency.
 
 ## Usage
 
-The same AppImage runs the CLI when the first argument is `cli`:
+Run it with no arguments for the desktop app, or with a command for the CLI:
 
 ```sh
-./microleaf.AppImage cli pair 192.168.1.50   # hold the power button while this waits
-./microleaf.AppImage cli effects               # list effects; * marks the active one
-./microleaf.AppImage cli effects set Prism
-./microleaf.AppImage cli color ff8800
-./microleaf.AppImage cli paint --all 000000 101=ff0000 102=0000ff --save "Red and blue"
-./microleaf.AppImage cli effects export > effects.json
+microleaf pair 192.168.1.50                  # hold the power button while this waits
+microleaf effects                            # list effects; * marks the active one
+microleaf effects set Prism
+microleaf color ff8800
+microleaf paint --all 000000 101=ff0000 102=0000ff --save "Red and blue"
+microleaf effects export > effects.json
 ```
 
-Run `cli --help` for the full list. Paired devices and their auth tokens are stored in `~/.config/microleaf/devices.json` (readable only by you).
+The AppImage takes the same commands (`./microleaf-*.AppImage effects`). Run `microleaf --help` for the full list. Paired devices and their auth tokens are stored in `~/.config/microleaf/devices.json` (readable only by you).
 
-### Running from source
+### Building from source
 
-Needs Python 3.11+ and, for the GUI, PyGObject with GTK 4.12+ and libadwaita 1.5+ (Arch: `python-gobject gtk4 libadwaita`; Debian/Ubuntu: `python3-gi gir1.2-gtk-4.0 gir1.2-adw-1`).
+Needs a recent stable Rust toolchain (via [rustup](https://rustup.rs)) and, for the GUI, GTK 4.12+ and libadwaita 1.5+ development files (Arch: `gtk4 libadwaita`; Debian/Ubuntu: `libgtk-4-dev libadwaita-1-dev`).
 
 ```sh
-python3 -m microleaf gui   # desktop app
-python3 -m microleaf info  # CLI
-./install.sh               # optional: launchers in ~/.local/bin and a menu entry
+cargo run --release                          # desktop app
+cargo build --release --no-default-features  # CLI only, no GTK needed
+./install.sh                                 # optional: ~/.local/bin/microleaf and a menu entry
 ```
 
 ## Troubleshooting

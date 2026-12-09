@@ -1,22 +1,11 @@
 #!/bin/sh
-# AppImage entry point.  `microleaf.AppImage` opens the GUI;
-# `microleaf.AppImage cli <command>` runs the command-line tool.
+# AppImage entry point. No arguments opens the GUI; `microleaf.AppImage <command>`
+# runs the CLI (the v0.1 form `microleaf.AppImage cli <command>` still works).
 #
 # This replaces linuxdeploy's generated AppRun + GTK hook on purpose: that hook
 # forces GDK_BACKEND=x11 and sets GTK_THEME, which breaks libadwaita styling.
 HERE="$(dirname "$(readlink -f "$0")")"
 export APPDIR="${APPDIR:-$HERE}"
-
-PY=""
-for p in "$HERE"/usr/bin/python3.*; do PY="$p"; done
-
-# Python, PyGObject and typelibs
-export PYTHONHOME="$HERE/usr"
-export PYTHONPATH="$HERE/usr/lib/python3/dist-packages"
-export PYTHONDONTWRITEBYTECODE=1
-export PYTHONNOUSERSITE=1
-export GI_TYPELIB_PATH="$HERE/usr/lib/girepository-1.0"
-export LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
 # GTK runtime data bundled by linuxdeploy-plugin-gtk
 export XDG_DATA_DIRS="$HERE/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
@@ -27,8 +16,4 @@ if [ -f "$HERE/usr/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache" ]; then
   export GDK_PIXBUF_MODULE_FILE="$HERE/usr/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache"
 fi
 
-if [ "${1-}" = "cli" ]; then
-  shift
-  exec "$PY" -m microleaf "$@"
-fi
-exec "$PY" -m microleaf gui "$@"
+exec "$HERE/usr/bin/microleaf" "$@"

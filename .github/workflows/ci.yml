@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -19,20 +22,33 @@ jobs:
       - name: Install build dependencies
         run: sudo packaging/install-build-deps.sh
 
-      - name: Run tests
-        run: python3 -m unittest discover -v tests
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
 
-      - name: Build AppImage
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Lint
+        run: |
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --all-targets --no-default-features -- -D warnings
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build AppImage and CLI binary
         run: packaging/build-appimage.sh
 
-      - name: Smoke-test AppImage CLI
+      - name: Smoke-test artifacts
         run: |
-          chmod +x dist/*.AppImage
-          APPIMAGE_EXTRACT_AND_RUN=1 dist/*.AppImage cli --help
+          APPIMAGE_EXTRACT_AND_RUN=1 dist/microleaf-*.AppImage --help
+          dist/microleaf-cli-*-linux --version
 
-      - name: Upload AppImage
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: microleaf-appimage
+          name: microleaf
           path: dist/*
           if-no-files-found: error
